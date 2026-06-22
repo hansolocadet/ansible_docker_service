@@ -1,0 +1,17 @@
+---
+- name: Collect only Docker Swarm service names
+  hosts: docker_swarm_nodes
+  gather_facts: no
+  serial: 1
+  
+  tasks:
+    - name: Get Docker service names only
+      shell: docker service ls --format "{{.Name}}"
+      register: service_names
+      changed_when: false
+      
+    - name: Save service names to CSV
+      delegate_to: localhost
+      copy:
+        dest: "service_names_{{ inventory_hostname }}.csv"
+        content: "{{ service_names.stdout_lines | join('\n') }}"
