@@ -1,0 +1,60 @@
+---
+- name: Collect Docker Swarm services with replicas status
+  hosts: docker_swarm_nodes
+  gather_facts: no
+  serial: 1
+  
+  tasks:
+    - name: Get Docker services with replicas format
+      shell: |
+        docker service ls --format "table {{.Name}},{{.Mode}},{{.Replicas}},{{.Image}},{{.Ports}}" | tail -n +2
+      register: docker_services_raw
+      changed_when: false
+      
+    - name: Parse replicas and create formatted output
+      set_fact:
+        formatted_services: |
+          {% for service in docker_services_raw.stdout_lines %}
+          {% set parts = service.split(',') %}
+          {% if parts|length >= 3 %}
+          {% set name = parts[0] %}
+          {% set replicas = parts[2] %}
+          {{ name }}({{ replicas }})
+          {% endif %}
+          {% endfor %}
+      
+    - name: Create CSV header for detailed info
+      delegate_to: localhost
+      run_once: true
+      copy:
+        dest: "docker_services_{{ inventory_hostname }}.csv"
+        content: "Service Name,Mode,Replicas,Image,Ports\n"
+        
+    - name: Save detailed services to CSV
+      delegate_to: localhost
+      lineinfile:
+        path: "docker_services_{{ inventory_hostname }}.csv"
+        line: "{{ item }}"
+      loop: "{{ docker_services_raw.stdout_lines }}"
+      
+    - name: Create service summary file with replicas format
+      delegate_to: localhost
+      copy:
+        dest: "service_summary_{{ inventory_hostname }}.txt"
+        content: |
+          Docker Swarm Services Summary - {{ inventory_hostname }}
+          =====================================================
+          {% for line in formatted_services.split('\n') %}
+          {% if line.strip() %}
+          {{ line.strip() }}
+          {% endif %}
+          {% endfor %}
+          
+          Total services: {{ docker_services_raw.stdout_lines | length }}
+          
+    - name: Show result summary
+      debug:
+        msg: |
+          Collected {{ docker_services_raw.stdout_lines | length }} services
+          Detailed info: docker_services_{{ inventory_hostname }}.csv
+          Summary with replicas: service_summary_{{ inventory_hostname }}.txt
